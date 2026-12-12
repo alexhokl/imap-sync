@@ -3,67 +3,78 @@ version: "3"
 env:
   APP_NAME: imap-sync
 
+vars:
+  TAG_PREFIX: "0.1."
+
 tasks:
   build:
-    desc: Build
-    cmds:
-      - go build -o /dev/null ./...
+    desc: Build without creating an executable
+    cmd: go build -o /dev/null ./...
 
   install:
     desc: Install
     cmd: go install
 
   test:
-    desc: Run tests and write coverage.out
-    cmds:
-      - go test ./... -coverprofile=coverage.out -covermode=atomic
+    desc: Run unit tests
+    cmd: go test ./...
 
   coverage:
-    desc: Run tests and print per-function coverage table
-    cmds:
-      - task: test
-      - go tool cover -func=coverage.out
+    desc: Run unit tests with coverage
+    cmd: go test --cover ./...
 
   coverage-html:
-    desc: Run tests and open HTML coverage report in browser
-    cmds:
-      - task: test
-      - go tool cover -html=coverage.out
+    desc: Run unit tests with coverage in HTML
+    cmd: go test -coverprofile=coverage.out ./... && go tool cover -html=coverage.out -o coverage.html
 
   open-coverage-html:
-    desc: Test with coverage in HTML and open the HTML
+    desc: Run unit tests with coverage in HTML and open the HTML
     cmds:
       - task: coverage-html
       - open coverage.html
 
-  clean:
-    desc: Remove build artefacts
-    cmds:
-      - rm -f coverage.out imap-sync
-
   bench:
     desc: Run benchmarks on CPU and memory
-    cmd: go test -bench=. -benchmem ./...
+    cmd: go test -run='^$' -bench=. -benchmem ./...
+
+  bench-profile:
+    desc: Run benchmarks of each package and write CPU and memory profiles to ./benchmarks
+    cmds:
+      - mkdir -p benchmarks
+      - |
+        out="$PWD/benchmarks"
+        dirs=$(grep -rl --include='*_test.go' '^func Benchmark' . | xargs -n1 dirname | sort -u)
+        if [ -z "$dirs" ]; then echo "No benchmarks found"; exit 0; fi
+        failed=""
+        for dir in $dirs; do
+          name=$(echo "${dir#./}" | tr / _); [ "$dir" = . ] && name=root
+          (cd "$dir" && go test -run='^$' -bench=. -benchmem \
+            -o "$out/$name.test" -memprofile "$out/$name.mem.prof" -cpuprofile "$out/$name.cpu.prof" .) || failed="$failed $dir"
+        done
+        if [ -n "$failed" ]; then echo "Benchmarks failed in:$failed"; exit 1; fi
 
   lint:
     desc: Lint
-    cmds:
-      - golangci-lint run
+    cmd: golangci-lint run
 
   sec:
     desc: Security check
-    # Generated protobuf code is excluded: it is not hand maintained, so its
-    # findings are not actionable here.
     cmd: gosec -exclude-generated ./...
 
+  tidy:
+    desc: Tidy up Go modules
+    cmd: go mod tidy
+
   tag:
-    desc: Create a new git tag with incremented patch version (0.1.x)
+    desc: Create a new git tag with incremented patch version ({{.TAG_PREFIX}}x)
     silent: true
     cmds:
       - |
-        LATEST=$(git tag --sort=-version:refname | grep -E '^0\.1\.[0-9]+$' | head -1)
-        PATCH=$(echo "$LATEST" | cut -d. -f3)
-        if [ -z "$PATCH" ]; then PATCH=-1; fi
-        NEW_TAG="0.1.$((PATCH + 1))"
+        PATCH=$(git tag --list '{{.TAG_PREFIX}}*' | sed 's|^{{.TAG_PREFIX}}||' | grep -E '^[0-9]+$' | sort -n | tail -1)
+        NEW_TAG="{{.TAG_PREFIX}}$(( ${PATCH:--1} + 1 ))"
         git tag "$NEW_TAG"
         echo "Created tag $NEW_TAG"
+
+  clean:
+    desc: Remove build and test artefacts
+    cmd: rm -rf coverage.out coverage.html benchmarks
