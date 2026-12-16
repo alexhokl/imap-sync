@@ -10,7 +10,7 @@ Use `task` (Taskfile.yml), not raw `go` where a task exists:
 - `task build` — `go build -o /dev/null ./...`
 - `task test` — `go test ./... -coverprofile=coverage.out -covermode=atomic`
 - `task coverage` — runs tests then prints `go tool cover -func`
-- `task lint` — `golangci-lint run`
+- `task lint` — `golangci-lint run` without its limits on repeated issues
 - `task sec` — `gosec -exclude-generated ./...`
 - Single test: `go test ./... -run TestName -v` (single package repo, no submodules)
 
